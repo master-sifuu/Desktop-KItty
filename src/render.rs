@@ -103,7 +103,7 @@ mod tests {
     use super::*;
     use crate::brain::{Kind, Particle};
 
-    /// Writes /tmp/preview.png: a few poses at 0.5 scale, normal + flipped, with particles.
+    /// Writes preview.png to the temp folder: a few poses at 0.5 scale, normal + flipped, with particles.
     #[test]
     fn preview() {
         let k = 0.5;
@@ -134,7 +134,7 @@ mod tests {
         }
         let mut bytes = Vec::new();
         for p in &out { bytes.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, *p as u8]); }
-        let f = std::fs::File::create("/tmp/preview.png").unwrap();
+        let f = std::fs::File::create(std::env::temp_dir().join("preview.png")).unwrap();
         let mut enc = png::Encoder::new(f, tw as u32, th as u32);
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);

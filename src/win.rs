@@ -66,6 +66,7 @@ struct App {
     last_key: (usize, bool, i32, i32),
     last_pos: (i32, i32),
     force_redraw: bool,
+    had_particles: bool,
     shown: bool,
     user_hidden: bool,
     busy_hidden: bool,
@@ -163,7 +164,7 @@ unsafe fn present(a: &mut App) {
     let key = (pose.frame, pose.flip, pose.dx as i32, (pose.ysc * 400.0) as i32);
     let px = (a.pet.x - a.w as f32 * 0.5).round() as i32;
     let py = a.pet.y.round() as i32 - a.h + a.sink;
-    let dirty = key != a.last_key || !a.pet.particles.is_empty() || a.force_redraw;
+    let dirty = key != a.last_key || !a.pet.particles.is_empty() || a.had_particles || a.force_redraw;
     if dirty {
         let buf = std::slice::from_raw_parts_mut(a.bits, (a.w * a.h) as usize);
         buf.fill(0);
@@ -178,6 +179,7 @@ unsafe fn present(a: &mut App) {
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
         UpdateLayeredWindow(a.hwnd, null_mut(), &dst, &size, a.memdc, &src, 0, &blend, ULW_ALPHA);
         a.last_key = key;
+        a.had_particles = !a.pet.particles.is_empty(); // one more redraw to erase the last one
         a.force_redraw = false;
     } else if (px, py) != a.last_pos {
         SetWindowPos(a.hwnd, null_mut(), px, py, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -203,6 +205,23 @@ unsafe fn compute_env(x: i32, y: i32) -> Env {
     }
 }
 
+/// Display scaling (1.0 = 100%) of the monitor containing the point.
+unsafe fn dpi_at(x: i32, y: i32) -> Option<f32> {
+    let mon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+    let (mut dx, mut dy) = (0u32, 0u32);
+    (GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0).then(|| dx as f32 / 96.0)
+}
+
+/// Reload the sprites and surface for the current size setting and DPI.
+unsafe fn rescale(a: &mut App) {
+    let k = a.dpi * a.scale_pct as f32 / 100.0;
+    a.sheet = Sheet::load(k);
+    a.pet.set_scale(k, a.sheet.cw as f32, a.sheet.ch as f32);
+    make_surface(a);
+    SetWindowPos(a.hwnd, null_mut(), 0, 0, a.w, a.h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    trim_memory();
+}
+
 unsafe fn trim_memory() {
     SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
 }
@@ -217,6 +236,14 @@ unsafe fn hide(a: &mut App) {
 unsafe fn housekeeping(a: &mut App) {
     a.env = compute_env(a.pet.x as i32, (a.pet.y - 8.0) as i32);
     a.env_dirty = false;
+    if a.press.is_none() {
+        if let Some(dpi) = dpi_at(a.pet.x as i32, (a.pet.y - 8.0) as i32) {
+            if dpi != a.dpi {
+                a.dpi = dpi;
+                rescale(a);
+            }
+        }
+    }
 
     let mut state: QUERY_USER_NOTIFICATION_STATE = 0;
     let busy = SHQueryUserNotificationState(&mut state) == 0
@@ -260,6 +287,10 @@ unsafe fn tick(a: &mut App) {
             }
         }
     }
+    // while carried, the cat's world is whichever monitor the cursor is on
+    if a.press.as_ref().is_some_and(|p| p.dragging) {
+        a.env = compute_env(pt.x, pt.y);
+    }
     a.pet.update(dt, &a.env, &cur);
     present(a);
 }
@@ -301,13 +332,8 @@ unsafe fn tray_remove(a: &App) {
 unsafe fn apply_scale(pct: u32) {
     let Some(a) = app() else { return };
     a.scale_pct = pct;
-    let k = a.dpi * pct as f32 / 100.0;
-    a.sheet = Sheet::load(k);
-    a.pet.set_scale(k, a.sheet.cw as f32, a.sheet.ch as f32);
-    make_surface(a);
-    SetWindowPos(a.hwnd, null_mut(), 0, 0, a.w, a.h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    rescale(a);
     reg_set("ScalePct", pct);
-    trim_memory();
 }
 
 unsafe fn show_menu() {
@@ -395,6 +421,11 @@ unsafe fn show_menu() {
 }
 
 // ====================================================================== window procedure
+unsafe fn drop_cat(a: &mut App) {
+    a.pet.release();
+    a.env_dirty = true; // may have been dropped onto another monitor
+}
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if app().is_none() {
         return DefWindowProcW(hwnd, msg, wp, lp);
@@ -410,15 +441,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             0
         }
         WM_LBUTTONUP => {
+            // take the press first: ReleaseCapture sends WM_CAPTURECHANGED straight back to us
+            let press = app().and_then(|a| a.press.take());
             ReleaseCapture();
+            if let (Some(a), Some(p)) = (app(), press) {
+                if p.dragging { drop_cat(a) } else { a.pet.click() }
+            }
+            0
+        }
+        WM_CAPTURECHANGED => {
+            // Alt-Tab, UAC prompt, a menu... we will never see the button-up
             if let Some(a) = app() {
-                match a.press.take() {
-                    Some(p) if p.dragging => {
-                        a.pet.release();
-                        a.env_dirty = true; // may have been dropped onto another monitor
-                    }
-                    Some(_) => a.pet.click(),
-                    None => {}
+                if a.press.take().is_some_and(|p| p.dragging) {
+                    drop_cat(a);
                 }
             }
             0
@@ -527,6 +562,7 @@ pub fn run() {
             last_key: (usize::MAX, false, 0, 0),
             last_pos: (i32::MIN, i32::MIN),
             force_redraw: true,
+            had_particles: false,
             shown: false,
             user_hidden: false,
             busy_hidden: false,

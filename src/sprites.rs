@@ -1,6 +1,6 @@
 //! Sprite atlas: decoding + (area-averaged) scaling. No OS calls in here.
 //!
-//! The atlas is a lossless palette PNG that lives in the executable's read-only data.
+//! The atlas is a lossless PNG that lives in the executable's read-only data.
 //! It is only decoded when the cat is (re)sized, scaled down to the size actually shown
 //! on screen, and then thrown away - so the resident footprint is just the scaled frames.
 
@@ -58,29 +58,45 @@ fn scale_cell(
     let fx = sw as f32 / dw as f32; // source pixels per dest pixel
     let fy = sh as f32 / dh as f32;
     let mut out = vec![0u32; dw * dh];
+    // The horizontal coverage is the same for every row, so work it out once.
+    let mut cols = Vec::new(); // (source x, weight)
+    let mut ends = Vec::with_capacity(dw); // end of each dest column's run in `cols`
+    for dx in 0..dw {
+        let x0 = dx as f32 * fx;
+        let x1 = ((dx + 1) as f32 * fx).min(sw as f32);
+        let mut xx = x0.floor() as usize;
+        while (xx as f32) < x1 && xx < sw {
+            cols.push((xx, (x1.min(xx as f32 + 1.0) - x0.max(xx as f32)).max(0.0)));
+            xx += 1;
+        }
+        ends.push(cols.len());
+    }
     for dy in 0..dh {
         let y0 = dy as f32 * fy;
         let y1 = ((dy + 1) as f32 * fy).min(sh as f32);
-        for dx in 0..dw {
-            let x0 = dx as f32 * fx;
-            let x1 = ((dx + 1) as f32 * fx).min(sw as f32);
+        let mut start = 0;
+        for (dx, &end) in ends.iter().enumerate() {
+            let span = &cols[start..end];
+            start = end;
             let (mut sr, mut sg, mut sb, mut sa, mut sw_tot) = (0f32, 0f32, 0f32, 0f32, 0f32);
             let mut yy = y0.floor() as usize;
             while (yy as f32) < y1 && yy < sh {
                 let wy = (y1.min(yy as f32 + 1.0) - y0.max(yy as f32)).max(0.0);
-                let mut xx = x0.floor() as usize;
-                while (xx as f32) < x1 && xx < sw {
-                    let wx = (x1.min(xx as f32 + 1.0) - x0.max(xx as f32)).max(0.0);
+                let row = ((oy + yy) * stride + ox) * bpp;
+                for &(xx, wx) in span {
                     let wgt = wx * wy;
-                    let p = ((oy + yy) * stride + ox + xx) * bpp;
-                    let a = if bpp == 4 { src[p + 3] as f32 } else { 255.0 };
+                    sw_tot += wgt;
+                    let p = row + xx * bpp;
+                    let a = if bpp == 4 { src[p + 3] } else { 255 };
+                    if a == 0 {
+                        continue; // most of a cell is empty: nothing to add
+                    }
+                    let a = a as f32;
                     let aw = a / 255.0 * wgt;
                     sr += src[p] as f32 * aw;
                     sg += src[p + 1] as f32 * aw;
                     sb += src[p + 2] as f32 * aw;
                     sa += a * wgt;
-                    sw_tot += wgt;
-                    xx += 1;
                 }
                 yy += 1;
             }

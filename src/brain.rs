@@ -78,6 +78,7 @@ pub struct Pose {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Heart,
+    #[allow(dead_code)] // the nap sprites carry their own "z"s; kept for future use
     Z,
     Bang,
 }
@@ -197,6 +198,7 @@ pub struct Pet {
 
     cur: (f32, f32),
     cur_idle: f32,
+    cur_anchor: (f32, f32), // where the cursor last "moved" from
     cur_act: f32,
 
     sleepiness: f32,
@@ -220,7 +222,7 @@ impl Pet {
             variant: 0, next_blink: 2.0, blink_from: -9.0, next_look: 1.0, look: 0, turn_cd: 0.0,
             phase: 0.0, speed_mul: 1.0, jump_tx: 0.0, jump_h: 0.0,
             chase_t: 0.0, chase_cool: 6.0, forced: false, pounces: 0,
-            cur: (0.0, 0.0), cur_idle: 0.0, cur_act: 0.0,
+            cur: (0.0, 0.0), cur_idle: 0.0, cur_anchor: (0.0, 0.0), cur_act: 0.0,
             sleepiness: 0.0, streak: 0, last_click: -99.0,
             gdx: 0.0, gdy: 0.0, hvx: 0.0, hvy: 0.0, emit: 0.0,
         };
@@ -311,6 +313,9 @@ impl Pet {
     // -------------------------------------------------------------- state entry
     fn enter(&mut self, s: S) {
         self.st = s;
+        if s != S::Stand {
+            self.after = None; // whatever interrupted us cancels the old plan
+        }
         self.t = 0.0;
         self.emit = 0.0;
         let (minx, maxx) = self.bounds();
@@ -474,7 +479,7 @@ impl Pet {
         self.last_click = self.now;
         self.streak = if gap < 1.2 { self.streak + 1 } else { 1 };
         match self.st {
-            S::Sleep | S::Settle | S::Wake => self.startle(LandNext::Decide),
+            S::Sleep | S::Settle | S::Wake => self.startle(LandNext::Startled),
             S::Air | S::Crouch | S::Land => self.hearts(2),
             _ => {
                 if self.st == S::Chase {
@@ -506,6 +511,7 @@ impl Pet {
         self.vy = -520.0 * self.k;
         self.vx = 0.0;
         self.land_next = next;
+        self.sleepiness = 0.0; // wide awake now
         self.enter(S::Air);
         self.spawn(Kind::Bang, 0.1);
     }
@@ -591,7 +597,7 @@ impl Pet {
             Kind::Z => (self.facing * 0.24 * self.cw, 0.42 * self.chh, 24.0 * k, 2.7),
             Kind::Bang => (self.facing * 0.12 * self.cw, 0.98 * self.chh, 0.0, 0.7),
         };
-        let seed = self.rng.range(0.0, 6.28);
+        let seed = self.rng.range(0.0, std::f32::consts::TAU);
         if self.particles.len() < 24 {
             self.particles.push(Particle { kind, ox, oy, life, max: life, vy, seed });
         }
@@ -626,7 +632,14 @@ impl Pet {
 
         let d = ((cur.x - self.cur.0).powi(2) + (cur.y - self.cur.1).powi(2)).sqrt();
         self.cur = (cur.x, cur.y);
-        if d > 2.0 { self.cur_idle = 0.0 } else { self.cur_idle += dt }
+        // measured from an anchor, not per frame: at 144+ Hz a slow cursor moves < 2 px a frame
+        let (ax, ay) = self.cur_anchor;
+        if (cur.x - ax).hypot(cur.y - ay) > 2.0 {
+            self.cur_anchor = self.cur;
+            self.cur_idle = 0.0;
+        } else {
+            self.cur_idle += dt;
+        }
         self.cur_act = self.cur_act * (-dt).exp() + d;
 
         let k = self.k;
@@ -825,10 +838,11 @@ impl Pet {
             }
             S::Held => {
                 let nx = (cur.x + self.gdx).clamp(minx, maxx);
-                let ny = (cur.y + self.gdy).clamp(env.top + self.cat_h(), env.ground);
+                let ny = (cur.y + self.gdy).max(env.top + self.cat_h()).min(env.ground);
                 let idt = dt.max(1e-3);
-                self.hvx += ((nx - self.x) / idt - self.hvx) * 0.35;
-                self.hvy += ((ny - self.y) / idt - self.hvy) * 0.35;
+                let blend = 1.0 - 0.65f32.powf(idt * 60.0); // 0.35 per frame at 60 Hz
+                self.hvx += ((nx - self.x) / idt - self.hvx) * blend;
+                self.hvy += ((ny - self.y) / idt - self.hvy) * blend;
                 self.x = nx;
                 self.y = ny;
                 if self.hvx.abs() > 40.0 * k {
@@ -984,7 +998,69 @@ mod tests {
         for _ in 0..30 { pet.update(1.0 / 60.0, &e, &c); }
         assert_eq!(pet.state(), S::Held);
         pet.release();
-        for _ in 0..120 { pet.update(1.0 / 60.0, &e, &c); }
-        assert!((pet.y - e.ground).abs() < 0.01, "cat should be back on the floor");
+        // she may hop again right after landing, so check the floor at the moment she lands
+        let mut landed = false;
+        for _ in 0..240 {
+            pet.update(1.0 / 60.0, &e, &c);
+            if pet.state() == S::Land {
+                assert!((pet.y - e.ground).abs() < 0.01, "cat should be back on the floor");
+                landed = true;
+                break;
+            }
+        }
+        assert!(landed, "cat never landed after being dropped");
+    }
+
+    const DT: f32 = 1.0 / 60.0;
+    const AWAY: Cursor = Cursor { x: 0.0, y: 0.0 };
+
+    fn run(pet: &mut Pet, secs: f32, dt: f32, c: Cursor) {
+        for _ in 0..(secs / dt).round() as usize {
+            pet.update(dt, &env(), &c);
+        }
+    }
+
+    #[test]
+    fn poked_awake_cat_sits_up_and_is_no_longer_sleepy() {
+        let mut pet = Pet::new(0.5, 116.0, 116.0, 3, &env());
+        run(&mut pet, 2.0, DT, AWAY);
+        pet.sleep_now();
+        run(&mut pet, 12.0, DT, AWAY);
+        pet.sleepiness = 4.0;
+        pet.click();
+        while matches!(pet.st, S::Air | S::Land) {
+            pet.update(DT, &env(), &AWAY);
+        }
+        assert_eq!(pet.st, S::Sit);
+        assert!(pet.sleepiness < 1.0, "would doze straight off again: {}", pet.sleepiness);
+    }
+
+    #[test]
+    fn interrupted_plan_is_forgotten() {
+        let mut pet = Pet::new(0.5, 116.0, 116.0, 3, &env());
+        run(&mut pet, 2.0, DT, AWAY);
+        pet.enter(S::Sit);
+        pet.go(S::Walk); // stands up first, remembering to walk
+        pet.enter(S::Crouch);
+        assert!(pet.after.is_none(), "stale follow-up action left behind");
+    }
+
+    #[test]
+    fn slow_cursor_is_not_idle_at_high_refresh_rates() {
+        let mut pet = Pet::new(0.5, 116.0, 116.0, 3, &env());
+        let dt = 1.0 / 240.0;
+        for i in 0..480 {
+            pet.update(dt, &env(), &Cursor { x: 100.0 + i as f32, y: 500.0 }); // 240 px/s
+        }
+        assert!(pet.cur_idle < 0.1, "moving cursor seen as idle for {} s", pet.cur_idle);
+    }
+
+    #[test]
+    fn huge_cat_on_a_tiny_work_area_does_not_panic() {
+        let e = Env { left: 0.0, right: 800.0, ground: 500.0, top: 0.0 };
+        let mut pet = Pet::new(3.0, 696.0, 693.0, 3, &e);
+        pet.grab(&AWAY);
+        pet.update(DT, &e, &AWAY);
     }
 }
+

@@ -4,9 +4,11 @@
 * removes fragments bleeding in from neighbouring cells of the original sheet
 * anchors every frame at (horizontal centre of mass, lowest paw pixel)
   so the cat's feet stay planted when frames swap
-Output: assets/atlas.png (7 cols x 4 rows) and assets/icon32.bgra
+Output: assets/atlas.png (7 cols x 7 rows) and assets/icon32.bgra
 """
+import os
 import sys
+import tempfile
 import numpy as np
 from PIL import Image, ImageSequence
 from scipy import ndimage as ndi
@@ -206,7 +208,7 @@ ic = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
 ic.paste(f0, ((32 - f0.width) // 2, 31 - f0.height), f0)
 b = np.array(ic)
 open("assets/icon32.bgra", "wb").write(b[:, :, [2, 1, 0, 3]].tobytes())
-ic.save("/home/claude/icon_preview.png")
+ic.save(os.path.join(tempfile.gettempdir(), "icon_preview.png"))
 
 # preview
 prev = Image.new("RGBA", (COLS * CW, ROWS * CH), (150, 170, 255, 255))
@@ -219,4 +221,4 @@ for i in range(COLS * ROWS):
     d.line([c*CW+half, r*CH, c*CW+half, r*CH+CH], fill=(255,255,0,120))
     d.line([c*CW, r*CH+CH-2, c*CW+CW, r*CH+CH-2], fill=(0,255,0,160))
     d.text((c*CW+3, r*CH+3), str(i), fill=(255,255,255,255))
-prev.save("/home/claude/atlas_preview.png")
+prev.save(os.path.join(tempfile.gettempdir(), "atlas_preview.png"))

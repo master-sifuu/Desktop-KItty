@@ -22,4 +22,4 @@ Settings are saved in `HKCU\Software\Shizuka`.
 
 ## Build
 Windows: `cargo build --release` (Rust from rustup.rs; the icon is embedded automatically)
-Regenerate art: `python tools/build_atlas.py cat.gif sleep.png` then `python tools/make_icon.py`
+Regenerate art (needs `pip install -r tools/requirements.txt` and the two source images, which are not in this repo): `python tools/build_atlas.py cat.gif sleep.png` then `python tools/make_icon.py`
