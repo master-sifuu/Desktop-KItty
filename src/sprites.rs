@@ -51,9 +51,15 @@ impl Sheet {
 /// Exact area-weighted resample of one cell, in premultiplied space.
 #[allow(clippy::too_many_arguments)]
 fn scale_cell(
-    src: &[u8], stride: usize, bpp: usize,
-    ox: usize, oy: usize, sw: usize, sh: usize,
-    dw: usize, dh: usize,
+    src: &[u8],
+    stride: usize,
+    bpp: usize,
+    ox: usize,
+    oy: usize,
+    sw: usize,
+    sh: usize,
+    dw: usize,
+    dh: usize,
 ) -> Vec<u32> {
     let fx = sw as f32 / dw as f32; // source pixels per dest pixel
     let fy = sh as f32 / dh as f32;

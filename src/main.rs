@@ -1,18 +1,32 @@
-//! Shizuka - a tiny always-on-top desktop cat for Windows.
-#![cfg_attr(windows, windows_subsystem = "windows")]
+//! Shizuka - a tiny always-on-top desktop cat.
+//!
+//! `brain`, `sprites`, `render` and `app` are shared; one platform module provides `run()`.
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod app;
 mod brain;
 mod render;
 mod sprites;
-#[cfg(windows)]
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as platform;
+
+#[cfg(target_os = "windows")]
 mod win;
+#[cfg(target_os = "windows")]
+use win as platform;
 
-#[cfg(windows)]
-fn main() {
-    win::run();
-}
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+compile_error!("Shizuka has no backend for this operating system: implement `app::Platform` for it.");
 
-#[cfg(not(windows))]
-fn main() {
-    eprintln!("Shizuka is a Windows program (build with --target x86_64-pc-windows-gnu/msvc).");
+fn main() -> std::process::ExitCode {
+    match platform::run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("shizuka: {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
 }
