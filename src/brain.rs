@@ -23,12 +23,8 @@ const SLEEP_FRAME_TIME: f32 = 0.22;
 type Seq = &'static [(usize, f32)];
 const SETTLE: Seq = &[(20, 0.35), (16, 0.5), (12, 0.6), (13, 0.6), (14, 0.7), (28, 0.9)];
 const WAKE: Seq = &[(28, 0.35), (14, 0.5), (13, 0.45), (12, 0.45), (16, 0.5), (20, 0.45)];
-const STRETCH: Seq = &[
-    (27, 0.18), (24, 0.25), (25, 0.5), (26, 1.2), (25, 0.35), (24, 0.25), (27, 0.2),
-];
-const GROOM: Seq = &[
-    (22, 0.3), (21, 0.4), (23, 0.3), (21, 0.3), (23, 0.3), (21, 0.3), (23, 0.3), (22, 0.3),
-];
+const STRETCH: Seq = &[(27, 0.18), (24, 0.25), (25, 0.5), (26, 1.2), (25, 0.35), (24, 0.25), (27, 0.2)];
+const GROOM: Seq = &[(22, 0.3), (21, 0.4), (23, 0.3), (21, 0.3), (23, 0.3), (21, 0.3), (23, 0.3), (22, 0.3)];
 
 fn seq_len(s: Seq) -> f32 {
     s.iter().map(|x| x.1).sum()
@@ -56,7 +52,7 @@ const JUMP_MAX: f32 = 480.0; // highest apex the cat can reach
 pub struct Env {
     pub left: f32,
     pub right: f32,
-    /// y of the floor (top of the taskbar)
+    /// y of the floor (top of the taskbar or panel)
     pub ground: f32,
     pub top: f32,
 }
@@ -103,8 +99,23 @@ impl Particle {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum S {
-    Sit, Stand, Walk, Run, Chase, Crouch, Air, Land, Play,
-    Groom, Stretch, Look, Settle, Sleep, Wake, Purr, Held,
+    Sit,
+    Stand,
+    Walk,
+    Run,
+    Chase,
+    Crouch,
+    Air,
+    Land,
+    Play,
+    Groom,
+    Stretch,
+    Look,
+    Settle,
+    Sleep,
+    Wake,
+    Purr,
+    Held,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -215,16 +226,53 @@ pub struct Pet {
 impl Pet {
     pub fn new(k: f32, cw: f32, chh: f32, seed: u64, env: &Env) -> Pet {
         let mut p = Pet {
-            x: 0.0, y: 0.0, facing: 1.0, follow: true, nap_enabled: true, nap_forever: true, particles: Vec::new(),
-            k, cw, chh, env: *env, vx: 0.0, vy: 0.0,
-            st: S::Sit, t: 0.0, dur: 1.0, after: None, ready: false,
-            land_next: LandNext::Decide, rng: Rng::new(seed), now: 0.0,
-            variant: 0, next_blink: 2.0, blink_from: -9.0, next_look: 1.0, look: 0, turn_cd: 0.0,
-            phase: 0.0, speed_mul: 1.0, jump_tx: 0.0, jump_h: 0.0,
-            chase_t: 0.0, chase_cool: 6.0, forced: false, pounces: 0,
-            cur: (0.0, 0.0), cur_idle: 0.0, cur_anchor: (0.0, 0.0), cur_act: 0.0,
-            sleepiness: 0.0, streak: 0, last_click: -99.0,
-            gdx: 0.0, gdy: 0.0, hvx: 0.0, hvy: 0.0, emit: 0.0,
+            x: 0.0,
+            y: 0.0,
+            facing: 1.0,
+            follow: true,
+            nap_enabled: true,
+            nap_forever: true,
+            particles: Vec::new(),
+            k,
+            cw,
+            chh,
+            env: *env,
+            vx: 0.0,
+            vy: 0.0,
+            st: S::Sit,
+            t: 0.0,
+            dur: 1.0,
+            after: None,
+            ready: false,
+            land_next: LandNext::Decide,
+            rng: Rng::new(seed),
+            now: 0.0,
+            variant: 0,
+            next_blink: 2.0,
+            blink_from: -9.0,
+            next_look: 1.0,
+            look: 0,
+            turn_cd: 0.0,
+            phase: 0.0,
+            speed_mul: 1.0,
+            jump_tx: 0.0,
+            jump_h: 0.0,
+            chase_t: 0.0,
+            chase_cool: 6.0,
+            forced: false,
+            pounces: 0,
+            cur: (0.0, 0.0),
+            cur_idle: 0.0,
+            cur_anchor: (0.0, 0.0),
+            cur_act: 0.0,
+            sleepiness: 0.0,
+            streak: 0,
+            last_click: -99.0,
+            gdx: 0.0,
+            gdy: 0.0,
+            hvx: 0.0,
+            hvy: 0.0,
+            emit: 0.0,
         };
         // drop in from above the floor
         let (minx, maxx) = p.bounds();
@@ -250,10 +298,7 @@ impl Pet {
 
     /// Should the platform tick at display rate (true) or relax to ~20 fps (false)?
     pub fn fast(&self) -> bool {
-        matches!(
-            self.st,
-            S::Walk | S::Run | S::Chase | S::Crouch | S::Air | S::Land | S::Play | S::Held | S::Purr
-        )
+        matches!(self.st, S::Walk | S::Run | S::Chase | S::Crouch | S::Air | S::Land | S::Play | S::Held | S::Purr)
     }
 
     fn bounds(&self) -> (f32, f32) {
@@ -278,11 +323,19 @@ impl Pet {
                 CROUCH
             }
             S::Air => {
-                if self.vy < 0.0 { AIR } else { PAW }
+                if self.vy < 0.0 {
+                    AIR
+                } else {
+                    PAW
+                }
             }
             S::Land => PAW,
             S::Play => {
-                if ((self.t * 5.5) as usize) % 2 == 0 { PAW } else { CROUCH }
+                if ((self.t * 5.5) as usize) % 2 == 0 {
+                    PAW
+                } else {
+                    CROUCH
+                }
             }
             S::Groom => seq_at(GROOM, self.t % seq_len(GROOM)),
             S::Stretch => seq_at(STRETCH, self.t),
@@ -292,7 +345,11 @@ impl Pet {
             S::Wake => seq_at(WAKE, self.t),
             S::Purr => {
                 ysc = 1.0 + 0.012 * (self.t * 46.0).sin(); // purr tremor
-                if self.dur - self.t < 0.35 { 9 } else { BLINK_B }
+                if self.dur - self.t < 0.35 {
+                    9
+                } else {
+                    BLINK_B
+                }
             }
             S::Held => AIR,
         };
@@ -302,7 +359,11 @@ impl Pet {
     fn sit_frame(&self) -> usize {
         let blinking = self.t >= self.blink_from && self.t < self.blink_from + 0.16;
         if self.variant == 0 {
-            if blinking { BLINK_A } else { SIT_A[self.look % 3] }
+            if blinking {
+                BLINK_A
+            } else {
+                SIT_A[self.look % 3]
+            }
         } else if blinking {
             BLINK_B
         } else {
@@ -319,10 +380,8 @@ impl Pet {
         self.t = 0.0;
         self.emit = 0.0;
         let (minx, maxx) = self.bounds();
-        self.ready = matches!(
-            s,
-            S::Stand | S::Walk | S::Run | S::Chase | S::Crouch | S::Air | S::Land | S::Play | S::Held
-        );
+        self.ready =
+            matches!(s, S::Stand | S::Walk | S::Run | S::Chase | S::Crouch | S::Air | S::Land | S::Play | S::Held);
         match s {
             S::Sit => {
                 self.variant = if self.rng.chance(0.5) { 0 } else { 1 };
@@ -337,7 +396,11 @@ impl Pet {
                 let mid = 0.5 * (minx + maxx);
                 let edge = (self.x - minx).min(maxx - self.x);
                 self.facing = if edge < 0.15 * (maxx - minx) {
-                    if self.x < mid { 1.0 } else { -1.0 }
+                    if self.x < mid {
+                        1.0
+                    } else {
+                        -1.0
+                    }
                 } else if self.rng.chance(0.5) {
                     1.0
                 } else {
@@ -379,7 +442,16 @@ impl Pet {
             self.start_chase(false);
             return;
         }
-        let w = [3.0, 1.0, 2.2, 1.6, 1.0, 0.8, 0.9, if self.nap_enabled { 0.05 + 0.9 * self.sleepiness * self.sleepiness } else { 0.0 }];
+        let w = [
+            3.0,
+            1.0,
+            2.2,
+            1.6,
+            1.0,
+            0.8,
+            0.9,
+            if self.nap_enabled { 0.05 + 0.9 * self.sleepiness * self.sleepiness } else { 0.0 },
+        ];
         match self.rng.pick(&w) {
             0 => self.go(S::Walk),
             1 => self.go(S::Run),
@@ -409,8 +481,10 @@ impl Pet {
 
     // -------------------------------------------------------------- chasing
     fn cursor_in_env(&self) -> bool {
-        self.cur.0 > self.env.left && self.cur.0 < self.env.right
-            && self.cur.1 > self.env.top && self.cur.1 < self.env.ground + 4.0 * self.k
+        self.cur.0 > self.env.left
+            && self.cur.0 < self.env.right
+            && self.cur.1 > self.env.top
+            && self.cur.1 < self.env.ground + 4.0 * self.k
     }
 
     /// Is the cursor interesting enough (moving, far enough away) to start chasing it?
@@ -592,7 +666,9 @@ impl Pet {
         let (ox, oy, vy, life) = match kind {
             Kind::Heart => (
                 self.facing * 0.10 * self.cw + self.rng.range(-jitter, jitter) * self.cw,
-                0.86 * self.chh, 62.0 * k, 1.25,
+                0.86 * self.chh,
+                62.0 * k,
+                1.25,
             ),
             Kind::Z => (self.facing * 0.24 * self.cw, 0.42 * self.chh, 24.0 * k, 2.7),
             Kind::Bang => (self.facing * 0.12 * self.cw, 0.98 * self.chh, 0.0, 0.7),
@@ -685,7 +761,8 @@ impl Pet {
                 let sp = base * k * self.speed_mul;
                 self.x += self.facing * sp * dt;
                 self.phase += sp * dt / (STRIDE * k);
-                let at_edge = (self.x <= minx + 0.5 && self.facing < 0.0) || (self.x >= maxx - 0.5 && self.facing > 0.0);
+                let at_edge =
+                    (self.x <= minx + 0.5 && self.facing < 0.0) || (self.x >= maxx - 0.5 && self.facing > 0.0);
                 if at_edge {
                     if self.st == S::Walk && self.rng.chance(0.5) {
                         self.facing = -self.facing;
@@ -855,10 +932,7 @@ impl Pet {
 
     /// Per-frame check: should a lively cursor pull the cat into a chase?
     fn try_chase(&mut self, dt: f32) -> bool {
-        if self.cur_act > 600.0 * self.k
-            && self.chase_wanted(0.9)
-            && self.rng.chance(1.0 - (-0.8 * dt).exp())
-        {
+        if self.cur_act > 600.0 * self.k && self.chase_wanted(0.9) && self.rng.chance(1.0 - (-0.8 * dt).exp()) {
             self.start_chase(false);
             return true;
         }
@@ -899,13 +973,21 @@ mod tests {
             cx += (tx - cx) * 0.08;
             cy += (ty - cy) * 0.08;
             // random user interactions
-            if rng.chance(0.0004) { pet.click(); }
-            if rng.chance(0.0001) { pet.call(); }
-            if rng.chance(0.0001) { pet.sleep_now(); }
+            if rng.chance(0.0004) {
+                pet.click();
+            }
+            if rng.chance(0.0001) {
+                pet.call();
+            }
+            if rng.chance(0.0001) {
+                pet.sleep_now();
+            }
             if rng.chance(0.00005) {
                 pet.grab(&Cursor { x: pet.x, y: pet.y - 50.0 });
             }
-            if pet.state() == S::Held && rng.chance(0.02) { pet.release(); }
+            if pet.state() == S::Held && rng.chance(0.02) {
+                pet.release();
+            }
 
             pet.update(dt, &e, &Cursor { x: cx, y: cy });
 
@@ -917,14 +999,18 @@ mod tests {
             assert!(p.frame < 44 && p.ysc.is_finite());
             *time_in.entry(format!("{:?}", pet.state())).or_default() += dt;
             let c = pet.state() == S::Chase;
-            if c && !was_chase { chases += 1; }
+            if c && !was_chase {
+                chases += 1;
+            }
             was_chase = c;
         }
         let mut v: Vec<_> = time_in.into_iter().collect();
         v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
         let total: f32 = v.iter().map(|x| x.1).sum();
         println!("--- 3 simulated hours, {chases} chases ---");
-        for (s, t) in &v { println!("{:8} {:5.1}%", s, 100.0 * t / total); }
+        for (s, t) in &v {
+            println!("{:8} {:5.1}%", s, 100.0 * t / total);
+        }
         for s in ["Sit", "Walk", "Run", "Sleep", "Groom", "Stretch", "Chase", "Air", "Purr", "Look"] {
             assert!(v.iter().any(|(n, _)| n == s), "never entered {s}");
         }
@@ -936,7 +1022,9 @@ mod tests {
         let mut pet = Pet::new(0.5, 116.0, 116.0, 7, &e);
         pet.chase_cool = 0.0;
         // let it land first
-        for _ in 0..120 { pet.update(1.0 / 60.0, &e, &Cursor { x: 1500.0, y: 300.0 }); }
+        for _ in 0..120 {
+            pet.update(1.0 / 60.0, &e, &Cursor { x: 1500.0, y: 300.0 });
+        }
         pet.x = 200.0;
         let mut jumped = false;
         let mut reached = false;
@@ -944,9 +1032,15 @@ mod tests {
         for i in 0..60 * 25 {
             cx += if i % 4 == 0 { 3.0 } else { -2.0 } * 0.0 + (i as f32 * 0.1).sin() * 6.0;
             pet.update(1.0 / 60.0, &e, &Cursor { x: cx, y: 800.0 - (i as f32 * 0.5).min(200.0) });
-            if i < 5 { pet.call(); }
-            if pet.state() == S::Air { jumped = true; }
-            if (pet.x - cx).abs() < 80.0 { reached = true; }
+            if i < 5 {
+                pet.call();
+            }
+            if pet.state() == S::Air {
+                jumped = true;
+            }
+            if (pet.x - cx).abs() < 80.0 {
+                reached = true;
+            }
         }
         assert!(reached, "cat never reached the cursor");
         assert!(jumped, "cat never pounced on the raised cursor");
@@ -957,26 +1051,41 @@ mod tests {
         let e = env();
         let c = Cursor { x: 0.0, y: 0.0 };
         let mut pet = Pet::new(0.5, 116.0, 116.0, 11, &e);
-        for _ in 0..120 { pet.update(1.0 / 60.0, &e, &c); }
+        for _ in 0..120 {
+            pet.update(1.0 / 60.0, &e, &c);
+        }
         pet.sleep_now();
-        for _ in 0..60 * 60 * 20 { pet.update(1.0 / 60.0, &e, &c); } // 20 minutes
+        for _ in 0..60 * 60 * 20 {
+            pet.update(1.0 / 60.0, &e, &c);
+        } // 20 minutes
         assert_eq!(pet.state(), S::Sleep, "should still be asleep");
         pet.wake_up();
-        for _ in 0..60 * 8 { pet.update(1.0 / 60.0, &e, &c); }
+        for _ in 0..60 * 8 {
+            pet.update(1.0 / 60.0, &e, &c);
+        }
         assert!(!pet.is_asleep(), "should be awake after wake_up");
         // switch napping off: it never naps again, and sleep_now is ignored
         pet.nap_enabled = false;
         pet.sleep_now();
         let mut slept = false;
-        for _ in 0..60 * 3600 { pet.update(1.0 / 60.0, &e, &c); if pet.is_asleep() { slept = true; } }
+        for _ in 0..60 * 3600 {
+            pet.update(1.0 / 60.0, &e, &c);
+            if pet.is_asleep() {
+                slept = true;
+            }
+        }
         assert!(!slept, "napping is disabled");
         // disabling while asleep wakes the cat
         pet.nap_enabled = true;
         pet.sleep_now();
-        for _ in 0..60 * 12 { pet.update(1.0 / 60.0, &e, &c); }
+        for _ in 0..60 * 12 {
+            pet.update(1.0 / 60.0, &e, &c);
+        }
         assert_eq!(pet.state(), S::Sleep);
         pet.nap_enabled = false;
-        for _ in 0..60 { pet.update(1.0 / 60.0, &e, &c); }
+        for _ in 0..60 {
+            pet.update(1.0 / 60.0, &e, &c);
+        }
         assert!(!pet.is_asleep());
     }
 
@@ -984,18 +1093,26 @@ mod tests {
     fn click_wakes_sleeping_cat_and_drag_drop_lands() {
         let e = env();
         let mut pet = Pet::new(0.5, 116.0, 116.0, 3, &e);
-        for _ in 0..120 { pet.update(1.0 / 60.0, &e, &Cursor { x: 0.0, y: 0.0 }); }
+        for _ in 0..120 {
+            pet.update(1.0 / 60.0, &e, &Cursor { x: 0.0, y: 0.0 });
+        }
         pet.sleep_now();
-        for _ in 0..60 * 12 { pet.update(1.0 / 60.0, &e, &Cursor { x: 0.0, y: 0.0 }); }
+        for _ in 0..60 * 12 {
+            pet.update(1.0 / 60.0, &e, &Cursor { x: 0.0, y: 0.0 });
+        }
         assert_eq!(pet.state(), S::Sleep);
         pet.click();
         assert_eq!(pet.state(), S::Air, "should be startled");
-        for _ in 0..180 { pet.update(1.0 / 60.0, &e, &Cursor { x: 0.0, y: 0.0 }); }
+        for _ in 0..180 {
+            pet.update(1.0 / 60.0, &e, &Cursor { x: 0.0, y: 0.0 });
+        }
         assert_ne!(pet.state(), S::Sleep);
         // pick up, carry high, drop
         let c = Cursor { x: 800.0, y: 400.0 };
         pet.grab(&c);
-        for _ in 0..30 { pet.update(1.0 / 60.0, &e, &c); }
+        for _ in 0..30 {
+            pet.update(1.0 / 60.0, &e, &c);
+        }
         assert_eq!(pet.state(), S::Held);
         pet.release();
         // she may hop again right after landing, so check the floor at the moment she lands
@@ -1063,4 +1180,3 @@ mod tests {
         pet.update(DT, &e, &AWAY);
     }
 }
-

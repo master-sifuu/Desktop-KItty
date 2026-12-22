@@ -1,5 +1,5 @@
 //! Tiny software renderer. Draws into a premultiplied-alpha 0xAARRGGBB buffer, which is
-//! exactly what a 32-bit DIB for `UpdateLayeredWindow` wants.
+//! what both a Windows layered window and an X11 ARGB window want.
 
 use crate::brain::{Kind, Particle};
 use crate::sprites::Sheet;
@@ -7,10 +7,7 @@ use crate::sprites::Sheet;
 /// Copy one sprite frame into `dst`, bottom-centre aligned.
 /// `flip` mirrors around the anchor, `dx` shifts sideways (px), `ysc` squashes/stretches
 /// vertically around the feet (used for breathing and purring).
-pub fn blit(
-    dst: &mut [u32], dw: usize, dh: usize,
-    sheet: &Sheet, frame: usize, flip: bool, dx: i32, ysc: f32,
-) {
+pub fn blit(dst: &mut [u32], dw: usize, dh: usize, sheet: &Sheet, frame: usize, flip: bool, dx: i32, ysc: f32) {
     let (sw, sh) = (sheet.cw, sheet.ch);
     let src = &sheet.frames[frame];
     let ox = (dw as i32 - sw as i32) / 2 + dx;
@@ -58,10 +55,7 @@ fn over(dst: &mut [u32], dw: usize, dh: usize, x: i32, y: i32, c: (u32, u32, u32
     dst[i] = (oa.min(255) << 24) | (or.min(255) << 16) | (og.min(255) << 8) | ob.min(255);
 }
 
-fn bitmap(
-    dst: &mut [u32], dw: usize, dh: usize, x: i32, y: i32,
-    bmp: &[&str], m: i32, c: (u32, u32, u32), a: u32,
-) {
+fn bitmap(dst: &mut [u32], dw: usize, dh: usize, x: i32, y: i32, bmp: &[&str], m: i32, c: (u32, u32, u32), a: u32) {
     for (ry, row) in bmp.iter().enumerate() {
         for (rx, ch) in row.bytes().enumerate() {
             if ch != b'X' {
@@ -117,7 +111,11 @@ mod tests {
             blit(&mut buf, w, h, &sheet, f, flip, 0, 1.0);
             if i == 0 {
                 for kind in [Kind::Heart, Kind::Z, Kind::Bang] {
-                    let ox = match kind { Kind::Heart => -10.0, Kind::Z => 14.0, _ => 30.0 };
+                    let ox = match kind {
+                        Kind::Heart => -10.0,
+                        Kind::Z => 14.0,
+                        _ => 30.0,
+                    };
                     let p = Particle::test(kind, ox, 100.0);
                     particle(&mut buf, w, h, &p, k);
                 }
@@ -133,7 +131,9 @@ mod tests {
             }
         }
         let mut bytes = Vec::new();
-        for p in &out { bytes.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, *p as u8]); }
+        for p in &out {
+            bytes.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, *p as u8]);
+        }
         let f = std::fs::File::create(std::env::temp_dir().join("preview.png")).unwrap();
         let mut enc = png::Encoder::new(f, tw as u32, th as u32);
         enc.set_color(png::ColorType::Rgb);

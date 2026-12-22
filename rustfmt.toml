@@ -1,0 +1,3 @@
+# Matches the compact style the code was already written in.
+max_width = 120
+use_small_heuristics = "Max"
