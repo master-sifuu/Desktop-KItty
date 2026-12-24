@@ -5,45 +5,12 @@
 //! All distances are screen pixels; speeds are written in *source sprite pixels* per second
 //! and multiplied by `k` (the on-screen scale), so the cat behaves identically at any size.
 
-// ------------------------------------------------------------------ sprite frames
-const SIT_A: [usize; 3] = [0, 2, 3]; // sitting, 3/4 view
-const BLINK_A: usize = 1;
-const SIT_B: [usize; 2] = [8, 9]; // sitting, facing us
-const BLINK_B: usize = 10;
-const BACK: usize = 11; // sitting, seen from behind
-const RUN: [usize; 4] = [4, 5, 6, 7];
-const CROUCH: usize = 20; // alert crouch (pounce wind-up)
-const PAW: usize = 17; // crouch with paw raised (swat / landing)
-const AIR: usize = 18; // mid-leap
-const STAND: usize = 27;
-const SLEEP0: usize = 28; // first of the 16 napping frames (they include the drifting "zZz")
-const SLEEP_N: usize = 16;
-const SLEEP_FRAME_TIME: f32 = 0.22;
-
-type Seq = &'static [(usize, f32)];
-const SETTLE: Seq = &[(20, 0.35), (16, 0.5), (12, 0.6), (13, 0.6), (14, 0.7), (28, 0.9)];
-const WAKE: Seq = &[(28, 0.35), (14, 0.5), (13, 0.45), (12, 0.45), (16, 0.5), (20, 0.45)];
-const STRETCH: Seq = &[(27, 0.18), (24, 0.25), (25, 0.5), (26, 1.2), (25, 0.35), (24, 0.25), (27, 0.2)];
-const GROOM: Seq = &[(22, 0.3), (21, 0.4), (23, 0.3), (21, 0.3), (23, 0.3), (21, 0.3), (23, 0.3), (22, 0.3)];
-
-fn seq_len(s: Seq) -> f32 {
-    s.iter().map(|x| x.1).sum()
-}
-fn seq_at(s: Seq, t: f32) -> usize {
-    let mut acc = 0.0;
-    for &(f, d) in s {
-        acc += d;
-        if t < acc {
-            return f;
-        }
-    }
-    s[s.len() - 1].0
-}
+use crate::animator::{self, Pose, View};
+use crate::cats::{self, Cat};
 
 // ------------------------------------------------------------------ tuning (source px)
 const WALK: f32 = 170.0; // px/s
 const RUN_SPEED: f32 = 520.0;
-const STRIDE: f32 = 120.0; // distance covered by one 4-frame run cycle
 const GRAV: f32 = 2600.0;
 const JUMP_MAX: f32 = 480.0; // highest apex the cat can reach
 
@@ -61,14 +28,6 @@ pub struct Env {
 pub struct Cursor {
     pub x: f32,
     pub y: f32,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Pose {
-    pub frame: usize,
-    pub flip: bool,
-    pub dx: f32,
-    pub ysc: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -189,6 +148,7 @@ pub struct Pet {
     land_next: LandNext,
     rng: Rng,
     now: f32,
+    cat: &'static Cat,
 
     variant: u8,
     next_blink: f32,
@@ -247,6 +207,7 @@ impl Pet {
             land_next: LandNext::Decide,
             rng: Rng::new(seed),
             now: 0.0,
+            cat: cats::DEFAULT,
             variant: 0,
             next_blink: 2.0,
             blink_from: -9.0,
@@ -310,65 +271,21 @@ impl Pet {
         0.9 * self.chh
     }
 
-    // -------------------------------------------------------------- frame selection
+    // -------------------------------------------------------------- what to animate
     pub fn pose(&self) -> Pose {
-        let mut dx = 0.0;
-        let mut ysc = 1.0;
-        let frame = match self.st {
-            S::Sit => self.sit_frame(),
-            S::Stand => STAND,
-            S::Walk | S::Run | S::Chase => RUN[(self.phase as usize) & 3],
-            S::Crouch => {
-                dx = (self.t * 52.0).sin() * 2.2 * self.k; // butt wiggle
-                CROUCH
-            }
-            S::Air => {
-                if self.vy < 0.0 {
-                    AIR
-                } else {
-                    PAW
-                }
-            }
-            S::Land => PAW,
-            S::Play => {
-                if ((self.t * 5.5) as usize) % 2 == 0 {
-                    PAW
-                } else {
-                    CROUCH
-                }
-            }
-            S::Groom => seq_at(GROOM, self.t % seq_len(GROOM)),
-            S::Stretch => seq_at(STRETCH, self.t),
-            S::Look => BACK,
-            S::Settle => seq_at(SETTLE, self.t),
-            S::Sleep => SLEEP0 + ((self.t / SLEEP_FRAME_TIME) as usize) % SLEEP_N,
-            S::Wake => seq_at(WAKE, self.t),
-            S::Purr => {
-                ysc = 1.0 + 0.012 * (self.t * 46.0).sin(); // purr tremor
-                if self.dur - self.t < 0.35 {
-                    9
-                } else {
-                    BLINK_B
-                }
-            }
-            S::Held => AIR,
+        let view = View {
+            state: self.st,
+            t: self.t,
+            dur: self.dur,
+            phase: self.phase,
+            rising: self.vy < 0.0,
+            facing: self.facing,
+            k: self.k,
+            front: self.variant != 0,
+            look: self.look,
+            blinking: self.t >= self.blink_from && self.t < self.blink_from + 0.16,
         };
-        Pose { frame, flip: self.facing < 0.0, dx, ysc }
-    }
-
-    fn sit_frame(&self) -> usize {
-        let blinking = self.t >= self.blink_from && self.t < self.blink_from + 0.16;
-        if self.variant == 0 {
-            if blinking {
-                BLINK_A
-            } else {
-                SIT_A[self.look % 3]
-            }
-        } else if blinking {
-            BLINK_B
-        } else {
-            SIT_B[self.look % 2]
-        }
+        animator::pose(self.cat, &view)
     }
 
     // -------------------------------------------------------------- state entry
@@ -413,15 +330,17 @@ impl Pet {
             S::Crouch => self.dur = 0.3,
             S::Land => self.dur = 0.12,
             S::Play => self.dur = self.rng.range(1.6, 3.2),
-            S::Groom => self.dur = seq_len(GROOM) * if self.rng.chance(0.4) { 2.0 } else { 1.0 },
-            S::Stretch => self.dur = seq_len(STRETCH),
+            S::Groom => self.dur = animator::length(&self.cat.groom) * if self.rng.chance(0.4) { 2.0 } else { 1.0 },
+            S::Stretch => self.dur = animator::length(&self.cat.stretch),
             S::Look => self.dur = self.rng.range(1.5, 3.0),
             S::Settle => {
-                self.facing = 1.0; // the nap sprites (with their "z"s) only exist facing right
-                self.dur = seq_len(SETTLE);
+                if self.cat.sleep_faces_right {
+                    self.facing = 1.0; // e.g. nap sprites with "z"s that would read backwards
+                }
+                self.dur = animator::length(&self.cat.settle);
             }
             S::Sleep => self.dur = self.rng.range(20.0, 60.0),
-            S::Wake => self.dur = seq_len(WAKE),
+            S::Wake => self.dur = animator::length(&self.cat.wake),
             S::Purr => self.dur = self.rng.range(2.0, 3.2),
             S::Air | S::Held => {}
         }
@@ -760,7 +679,8 @@ impl Pet {
                 let base = if self.st == S::Walk { WALK } else { RUN_SPEED };
                 let sp = base * k * self.speed_mul;
                 self.x += self.facing * sp * dt;
-                self.phase += sp * dt / (STRIDE * k);
+                let clip = if self.st == S::Walk { &self.cat.walk } else { &self.cat.run };
+                self.phase += sp * dt / (clip.stride * k);
                 let at_edge =
                     (self.x <= minx + 0.5 && self.facing < 0.0) || (self.x >= maxx - 0.5 && self.facing > 0.0);
                 if at_edge {
@@ -799,7 +719,7 @@ impl Pet {
                 if dist > stop {
                     let sp = ((dist - stop) * 2.4).clamp(WALK * k, RUN_SPEED * k);
                     self.x += dir * sp * dt;
-                    self.phase += sp * dt / (STRIDE * k);
+                    self.phase += sp * dt / (self.cat.run.stride * k);
                 } else {
                     self.arrive();
                 }
@@ -898,7 +818,10 @@ impl Pet {
             S::Wake => {
                 if self.t >= self.dur {
                     self.enter(S::Stretch);
-                    self.t = STRETCH[0].1; // skip the "standing up" frame, we're already low
+                    let frames = self.cat.stretch.frames;
+                    if frames.len() > 1 {
+                        self.t = frames[0].1; // skip the "standing up" frame, we're already low
+                    }
                 }
             }
             S::Purr => {
@@ -996,7 +919,7 @@ mod tests {
             assert!(pet.y <= e.ground + 0.01, "fell through the floor: {}", pet.y);
             assert!(pet.y >= e.top - 1.0, "left through the ceiling: {}", pet.y);
             let p = pet.pose();
-            assert!(p.frame < 44 && p.ysc.is_finite());
+            assert!(p.frame < pet.cat.frame_count && p.ysc.is_finite());
             *time_in.entry(format!("{:?}", pet.state())).or_default() += dt;
             let c = pet.state() == S::Chase;
             if c && !was_chase {

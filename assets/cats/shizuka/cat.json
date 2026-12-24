@@ -1,0 +1,32 @@
+{
+  "atlas": "atlas.png",
+  "cols": 7,
+  "rows": 7,
+  "sleep_faces_right": true,
+  "clips": {
+    "sit":             { "frames": [0, 2, 3] },
+    "sit_blink":       { "frames": [1] },
+    "sit_front":       { "frames": [8, 9] },
+    "sit_front_blink": { "frames": [10] },
+    "look_back":       { "frames": [11] },
+    "stand":           { "frames": [27] },
+
+    "run":  { "frames": [4, 5, 6, 7], "pixels_per_frame": 120 },
+    "walk": { "frames": [4, 5, 6, 7], "pixels_per_frame": 120 },
+
+    "crouch": { "frames": [20] },
+    "jump":   { "frames": [18] },
+    "fall":   { "frames": [17] },
+    "land":   { "frames": [17] },
+    "held":   { "frames": [18] },
+    "purr":     { "frames": [10] },
+    "purr_end": { "frames": [9] },
+
+    "play":    { "frames": [17, 20], "seconds": 0.1818182 },
+    "settle":  { "frames": [20, 16, 12, 13, 14, 28], "seconds": [0.35, 0.5, 0.6, 0.6, 0.7, 0.9] },
+    "wake":    { "frames": [28, 14, 13, 12, 16, 20], "seconds": [0.35, 0.5, 0.45, 0.45, 0.5, 0.45] },
+    "stretch": { "frames": [27, 24, 25, 26, 25, 24, 27], "seconds": [0.18, 0.25, 0.5, 1.2, 0.35, 0.25, 0.2] },
+    "groom":   { "frames": [22, 21, 23, 21, 23, 21, 23, 22], "seconds": [0.3, 0.4, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3] },
+    "sleep":   { "frames": [28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43], "seconds": 0.22 }
+  }
+}

@@ -4,12 +4,6 @@
 //! It is only decoded when the cat is (re)sized, scaled down to the size actually shown
 //! on screen, and then thrown away - so the resident footprint is just the scaled frames.
 
-pub const COLS: usize = 7;
-pub const ROWS: usize = 7;
-/// 28 walk/sit/play frames + 16 napping frames
-pub const FRAME_COUNT: usize = 44;
-
-static ATLAS_PNG: &[u8] = include_bytes!("../assets/atlas.png");
 /// 32x32 tray icon, BGRA, straight alpha.
 #[allow(dead_code)]
 pub static ICON32_BGRA: &[u8] = include_bytes!("../assets/icon32.bgra");
@@ -24,7 +18,8 @@ pub struct Sheet {
 
 impl Sheet {
     pub fn load(scale: f32) -> Sheet {
-        let mut dec = png::Decoder::new(ATLAS_PNG);
+        let cat = crate::cats::DEFAULT;
+        let mut dec = png::Decoder::new(cat.atlas);
         dec.set_transformations(png::Transformations::EXPAND);
         let mut reader = dec.read_info().expect("atlas header");
         let mut buf = vec![0u8; reader.output_buffer_size()];
@@ -35,13 +30,13 @@ impl Sheet {
             png::ColorType::Rgb => 3,
             other => panic!("unexpected atlas colour type {:?}", other),
         };
-        let (scw, sch) = (w / COLS, h / ROWS);
+        let (scw, sch) = (w / cat.cols, h / cat.rows);
         let dw = ((scw as f32 * scale).ceil() as usize).max(8);
         let dh = ((sch as f32 * scale).ceil() as usize).max(8);
 
-        let mut frames = Vec::with_capacity(FRAME_COUNT);
-        for i in 0..FRAME_COUNT {
-            let (c, r) = (i % COLS, i / COLS);
+        let mut frames = Vec::with_capacity(cat.frame_count);
+        for i in 0..cat.frame_count {
+            let (c, r) = (i % cat.cols, i / cat.cols);
             frames.push(scale_cell(&buf, w, bpp, c * scw, r * sch, scw, sch, dw, dh));
         }
         Sheet { cw: dw, ch: dh, frames }

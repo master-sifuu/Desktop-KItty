@@ -3,8 +3,10 @@
 //! `brain`, `sprites`, `render` and `app` are shared; one platform module provides `run()`.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod animator;
 mod app;
 mod brain;
+mod cats;
 mod render;
 mod sprites;
 
